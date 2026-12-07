@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garuda vs Singa — Sepak Bola 6v6</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #070B16;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  #wrap { text-align: center; }
+  canvas {
+    display: block;
+    width: min(1280px, 98vw);
+    height: auto;
+    background: #14532D;
+    border: 3px solid #FFD21F;
+    border-radius: 6px;
+    outline: none;
+  }
+  #hint {
+    color: #8A94A6;
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  #hint b { color: #FFD21F; }
+</style>
+</head>
+<body>
+<!-- Garuda Jakarta vs Singa Bandung — sepak bola 6v6.
+     Demo: ?demo=1 laga berjalan menit 63 skor 1-1, ?demo=penalties langsung adu penalti.
+     Semua asset digambar di canvas; tanpa network, tanpa file eksternal. -->
+<div id="wrap">
+  <canvas id="game" width="1280" height="720" tabindex="0"></canvas>
+  <div id="hint"><b>WASD/Panah</b> gerak &nbsp;•&nbsp; <b>Spasi/J</b> operan &nbsp;•&nbsp; <b>K/L</b> tembak &nbsp;•&nbsp; <b>Shift</b> sprint &nbsp;•&nbsp; <b>Tab/Q</b> ganti pemain &nbsp;•&nbsp; <b>Klik</b> operan ke titik &nbsp;•&nbsp; <b>P</b> jeda &nbsp;•&nbsp; <b>M</b> bisu</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
