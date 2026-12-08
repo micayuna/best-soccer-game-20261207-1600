@@ -3,14 +3,16 @@
 // Garuda Jakarta vs Singa Bandung — sepak bola 6v6, 2D top-down.
 import './celebration.js';
 import './tournament.js';
+import './referee.js';
 import { createTournament } from './tournament.js';
+import { updateReferee, drawReferee, resetReferee } from './referee.js';
 import { W, H, PITCH, initCrowd, drawCrowd, drawStadiumLights, drawAdBoards, drawPitch, drawGoals } from './pitch.js';
 import { TEAMS, makePlayers, useAwayTeam, teamIndexByName } from './teams.js';
 import { makeBall, updateBall, shootBall, passBall, passToward, drawBall, resetBallForKickoff } from './ball.js';
 import { moveActivePlayer, switchPlayer, tryTackle, tickCooldowns, drawPlayers } from './players.js';
 import { runAI } from './ai.js';
 import { updateKeeper } from './goalkeeper.js';
-import { tickClock, goalScored, checkBounds, addLog, resetPositions } from './match.js';
+import { tickClock, goalScored, checkBounds, addLog, resetPositions, commitFoul } from './match.js';
 import { keys, mouse, initInput, justPressed, consumeClick, aimDirection } from './input.js';
 import { ensureAudio, crowdCheer, whistle, kickSound, setMuted, isMuted } from './audio.js';
 import { drawScoreboard, drawMatchInfo, drawCommentary, drawCenterMessage, drawTitle, drawPause, drawFullTime } from './hud.js';
@@ -75,6 +77,7 @@ function startKickoff(opts) {
   const diff = keepTour ? keepTour.difficulty
     : (opts && opts.difficulty) || 'pro';
   G = newGame();
+  resetReferee();
   G.onGoal = (g) => { crowdCheer(); whistle('start'); };
   G.onWhistle = (g, kind) => { whistle(kind); };
   G.onGoalSave = (g, team) => { g.crowd.excite = Math.max(g.crowd.excite, 0.4); };
@@ -154,10 +157,40 @@ function applyDemo() {
     G.ball.lastTeam = 0;
     addLog(G, "GOL! Rizky membawa Garuda memimpin!");
   }
+  if (q.get('demo') === 'foul') {
+    // Momen pelanggaran: wasit berlari ke titik pelanggaran + kartu kuning.
+    G.demo = 'foul';
+    G.min = 70;
+    G.half = 2;
+    G.score = [1, 1];
+    G.scorers = [
+      { min: 23, name: 'Rizky', team: 0 },
+      { min: 51, name: 'Raka', team: 1 },
+    ];
+    G.shots = [4, 3];
+    G.onTarget = [2, 1];
+    G.poss = [40, 30];
+    const rizky = G.players[5];
+    const bagas = G.players.find((p) => p.name === 'Bagas');
+    if (rizky) { rizky.x = 900; rizky.y = 340; }
+    if (bagas) { bagas.x = 878; bagas.y = 356; }
+    if (rizky) {
+      G.ball.owner = rizky;
+      G.ball.lastTeam = 0;
+      G.ball.x = rizky.x;
+      G.ball.y = rizky.y;
+    }
+    // Kartu kuning: ini pelanggaran ke-2 Bagas (1 sudah dicatat).
+    if (bagas && rizky) {
+      bagas.fouls = 1;
+      try { commitFoul(G, bagas, rizky); } catch (e) {}
+    }
+  }
 }
 
 // Satu frame mode kick-off: input, gerak, AI, kiper, bola, jam.
 function updateKickoff(dt) {
+  updateReferee(G, dt);
   if (G.freeze > 0) { G.freeze -= dt; }
   // Jeda / bisu.
   if (justPressed('p') || justPressed('escape')) {
@@ -360,6 +393,7 @@ function render() {
   drawGoals(ctx);
   drawPlayers(ctx, G);
   drawBall(ctx, G.ball);
+  drawReferee(ctx, G);
   if (G.mode === 'title') drawTitle(ctx, G);
   else {
     drawScoreboard(ctx, G);
@@ -395,7 +429,7 @@ initInput(canvas);
 canvas.focus();
 // Demo langsung masuk laga tanpa lewat menu judul.
 const q = new URLSearchParams(location.search);
-if (q.get('demo') === '1' || q.get('demo') === 'penalties' || q.get('demo') === 'goal') {
+if (q.get('demo') === '1' || q.get('demo') === 'penalties' || q.get('demo') === 'goal' || q.get('demo') === 'foul') {
   ensureAudio();
   startKickoff();
 }

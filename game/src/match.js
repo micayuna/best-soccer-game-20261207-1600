@@ -147,6 +147,8 @@ export function commitFoul(G, def, carrier) {
     cardMsg = `Pelanggaran oleh ${def.name}.`;
   }
   addLog(G, `${cardMsg} Tendangan bebas ${TEAMS[victimTeam].short}.`);
+  addLog(G, `Wasit meniup peluit — pelanggaran ${def.name}!`);
+  try { const r = globalThis.__referee; if (r && r.onFoul) r.onFoul(G, def, carrier, fx, fy, def.card || null); } catch (e) {}
   G.kickMsg = 'PELANGGARAN!';
   G.kickMsgT = 1.6;
   if (G.onWhistle) G.onWhistle(G, 'foul');
@@ -178,6 +180,7 @@ export function checkBounds(G) {
     if (b.owner) { b.owner.x = b.x; b.owner.y = b.y; }
     b.lastTeam = other;
     addLog(G, `Lemparan ke dalam ${TEAMS[other].short}.`);
+    try { const r = globalThis.__referee; if (r && r.onOut) r.onOut(G, 'throw', b.x, b.y); } catch (e) {}
     clearPending();
     G.freeze = 0.7;
     return;
@@ -195,6 +198,7 @@ export function checkBounds(G) {
       b.owner = nearestOutfield(G.players, b.lastTeam, cx, cy);
       if (b.owner) { b.owner.x = cx; b.owner.y = cy; }
       addLog(G, `Tendangan sudut ${TEAMS[b.lastTeam].short}!`);
+      try { const r = globalThis.__referee; if (r && r.onOut) r.onOut(G, 'corner', cx, cy); } catch (e) {}
     } else {
       // Tendangan gawang: kiper tim bertahan menguasai bola.
       const k = keeperOf(G.players, leftSide ? 0 : 1);
@@ -205,6 +209,7 @@ export function checkBounds(G) {
       if (k) { k.x = b.x; k.y = b.y; }
       b.lastTeam = k ? k.team : other;
       addLog(G, `Tendangan gawang ${TEAMS[leftSide ? 0 : 1].short}.`);
+      try { const r = globalThis.__referee; if (r && r.onOut) r.onOut(G, 'goalkick', b.x, b.y); } catch (e) {}
     }
     clearPending();
     G.freeze = 0.7;

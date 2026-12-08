@@ -66,19 +66,22 @@ function net(ctx, x0, y0, x1, y1) {
   ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 4;
   ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
 }
-function flag(ctx, x, y, color) {
-  ctx.strokeStyle = '#E5E7EB'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 16); ctx.stroke();
+function flag(ctx, x, y, color, dir) {
+  const d = dir === -1 ? -1 : 1;
+  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 28); ctx.stroke();
   ctx.fillStyle = color;
-  ctx.beginPath(); ctx.moveTo(x, y - 16); ctx.lineTo(x + 12, y - 12); ctx.lineTo(x, y - 8); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y - 28); ctx.lineTo(x + d * 22, y - 21); ctx.lineTo(x, y - 14); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, y - 28); ctx.lineTo(x + d * 22, y - 21); ctx.lineTo(x, y - 14); ctx.closePath(); ctx.stroke();
 }
 export function drawGoalsV2(ctx) {
   ctx.fillStyle = 'rgba(15,23,42,0.35)';
   ctx.fillRect(56, 288, 34, 140); ctx.fillRect(1195, 288, 34, 140);
   net(ctx, 58, 290, 90, 425);
   net(ctx, 1195, 290, 1227, 425);
-  flag(ctx, 90, 85, '#E11D2E'); flag(ctx, 1195, 85, '#FBBF24');
-  flag(ctx, 90, 625, '#FBBF24'); flag(ctx, 1195, 625, '#E11D2E');
+  flag(ctx, 90, 85, '#FFD400', 1); flag(ctx, 1195, 85, '#FFD400', -1);
+  flag(ctx, 90, 625, '#FFD400', 1); flag(ctx, 1195, 625, '#FFD400', -1);
   try { const c = globalThis.__celebration; if (c && c.draw) c.draw(ctx); } catch (e) {}
 }
 export function drawStadiumLightsV2(ctx) {
