@@ -4,6 +4,14 @@ import { PITCH } from './pitch.js';
 import { keeperOf, nearestOutfield } from './teams.js';
 import { moveToward, tryTackle } from './players.js';
 import { shootBall, passBall } from './ball.js';
+import { difficultySettings } from './tournament.js';
+
+// Setelan kesulitan aktif (default Pro = v1). Hanya tim lawan (tim 1)
+// yang dipercepat/diperkuat; rekan setim kandang tetap seperti v1.
+function diffFor(G, team) {
+  if (team !== 1) return { aiSpeed: 1, aiPress: 1 };
+  return difficultySettings(G.difficulty || 'pro');
+}
 
 // Siapa yang dikontrol AI: semua pemain tamu + pemain kandang selain yang aktif.
 // Dalam mode demo, kedua tim dikontrol AI.
@@ -44,25 +52,27 @@ function aiWithBall(G, p, dt) {
   // Giring: maju ke gawang sambil sedikit menyamping mengikuti ruang.
   const tx = goalX + (p.team === 0 ? -60 : 60);
   const ty = PITCH.cy + Math.sin(G.t * 0.7 + p.num) * 60;
-  moveToward(G, p, tx, ty, 1.0, dt);
+  moveToward(G, p, tx, ty, 1.0 * diffFor(G, p.team).aiSpeed, dt);
 }
 
-// Rekan setim tanpa bola: lari ke ruang kosong di depan pembawa bola.
+// Rekan setim tanpa bola: lari ke ruang kosong di depan pembawa bola,
+// dengan tarikan lebih kuat ke arah bola supaya tengah tidak kosong.
 function aiSupport(G, p, dt) {
   const b = G.ball;
   const dir = p.team === 0 ? 1 : -1;
-  const tx = Math.max(PITCH.x0 + 40, Math.min(PITCH.x1 - 40, p.hx + dir * 130 + (b.x - PITCH.cx) * 0.25));
-  const ty = Math.max(PITCH.y0 + 40, Math.min(PITCH.y1 - 40, p.hy + (b.y - PITCH.cy) * 0.3));
-  moveToward(G, p, tx, ty, 0.9, dt);
+  const tx = Math.max(PITCH.x0 + 40, Math.min(PITCH.x1 - 40, p.hx + dir * 130 + (b.x - PITCH.cx) * 0.4));
+  const ty = Math.max(PITCH.y0 + 40, Math.min(PITCH.y1 - 40, p.hy + (b.y - PITCH.cy) * 0.45));
+  moveToward(G, p, tx, ty, 0.9 * diffFor(G, p.team).aiSpeed, dt);
 }
 
 // Bertahan: pemain terdekat pressing bola, sisanya mundur ke antara bola dan gawang.
 function aiDefend(G, p, dt) {
   const b = G.ball;
   const ownGoalX = p.team === 0 ? PITCH.x0 : PITCH.x1;
+  const ds = diffFor(G, p.team);
   const nearest = nearestOutfield(G.players, p.team, b.x, b.y);
   if (nearest === p) {
-    moveToward(G, p, b.x, b.y, 1.08, dt);
+    moveToward(G, p, b.x, b.y, 1.08 * ds.aiPress, dt);
     if (b.owner) {
       const d = Math.hypot(p.x - b.owner.x, p.y - b.owner.y);
       if (d < 17) {
@@ -76,9 +86,14 @@ function aiDefend(G, p, dt) {
     return;
   }
   // Posisi bertahan: di antara bola dan gawang sendiri, dekat formasi awal.
-  const tx = p.hx * 0.55 + b.x * 0.30 + ownGoalX * 0.15;
-  const ty = p.hy * 0.55 + b.y * 0.45;
-  moveToward(G, p, tx, ty, 0.95, dt);
+  // Saat bola di sepertiga tengah, bentuk lebih rapat ke bola (tengah tidak kosong).
+  const thirdW = (PITCH.x1 - PITCH.x0) / 3;
+  const midThird = b.x > PITCH.x0 + thirdW && b.x < PITCH.x0 + thirdW * 2;
+  const hw = midThird ? 0.35 : 0.55;
+  const bw = midThird ? 0.50 : 0.30;
+  const tx = p.hx * hw + b.x * bw + ownGoalX * 0.15;
+  const ty = p.hy * (midThird ? 0.35 : 0.55) + b.y * (midThird ? 0.65 : 0.45);
+  moveToward(G, p, tx, ty, 0.95 * ds.aiSpeed, dt);
 }
 
 // Lawan terdekat dari satu pemain.

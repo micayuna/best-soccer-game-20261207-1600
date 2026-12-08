@@ -1,8 +1,11 @@
 // main.js — game loop, mode (title/kickoff/penalties/pause/fulltime),
 // wiring input ke aksi, dan render tiap frame.
 // Garuda Jakarta vs Singa Bandung — sepak bola 6v6, 2D top-down.
+import './celebration.js';
+import './tournament.js';
+import { createTournament } from './tournament.js';
 import { W, H, PITCH, initCrowd, drawCrowd, drawStadiumLights, drawAdBoards, drawPitch, drawGoals } from './pitch.js';
-import { TEAMS, makePlayers } from './teams.js';
+import { TEAMS, makePlayers, useAwayTeam, teamIndexByName } from './teams.js';
 import { makeBall, updateBall, shootBall, passBall, passToward, drawBall, resetBallForKickoff } from './ball.js';
 import { moveActivePlayer, switchPlayer, tryTackle, tickCooldowns, drawPlayers } from './players.js';
 import { runAI } from './ai.js';
@@ -49,6 +52,11 @@ function newGame() {
     onGoal: null,
     onWhistle: null,
     onGoalSave: null,
+    awayTeam: 1, // indeks susunan tim tamu (1 Singa, 2 Macan, 3 Elang, 4 Banteng)
+    tournament: null, // objek Piala Garuda (createTournament) bila mode turnamen
+    difficulty: 'pro', // pemula | pro | legenda
+    diffSel: 1, // indeks pilihan kesulitan di layar judul (0/1/2)
+    shotCharge: null, // {shooter, t} saat tahan K/L untuk charge tembakan
   };
 }
 
@@ -60,17 +68,38 @@ G.onWhistle = (g, kind) => { whistle(kind); };
 G.onGoalSave = (g, team) => { g.crowd.excite = Math.max(g.crowd.excite, 0.4); };
 
 // Mulai kick-off: reset laga, peluit awal, bola di tengah.
-function startKickoff() {
+// opts: {tournament} = lanjutkan turnamen yang sudah ada (final),
+// {tournamentNew: true, difficulty} = mulai Piala Garuda baru.
+function startKickoff(opts) {
+  const keepTour = opts && opts.tournament ? opts.tournament : null;
+  const diff = keepTour ? keepTour.difficulty
+    : (opts && opts.difficulty) || 'pro';
   G = newGame();
   G.onGoal = (g) => { crowdCheer(); whistle('start'); };
   G.onWhistle = (g, kind) => { whistle(kind); };
   G.onGoalSave = (g, team) => { g.crowd.excite = Math.max(g.crowd.excite, 0.4); };
+  G.difficulty = diff;
+  G.diffSel = ['pemula', 'pro', 'legenda'].indexOf(diff);
+  if (G.diffSel < 0) G.diffSel = 1;
+  if (keepTour || (opts && opts.tournamentNew)) {
+    // Mode Piala Garuda: lawan = tim turnamen yang sedang dihadapi.
+    const tour = keepTour || createTournament(diff);
+    G.tournament = tour;
+    const idx = teamIndexByName(tour.opponent);
+    useAwayTeam(idx);
+    G.players = makePlayers(idx);
+    G.awayTeam = idx;
+    addLog(G, `Piala Garuda — ${tour.stage === 'final' ? 'FINAL' : 'SEMIFINAL'}: Garuda Jakarta vs ${tour.opponent}.`);
+  } else {
+    useAwayTeam(1);
+    G.awayTeam = 1;
+  }
   G.mode = 'kickoff';
   G.ball.owner = G.players[5]; // Rizky kick-off
   G.ball.lastTeam = 0;
   G.kickMsg = 'KICK-OFF!';
   G.kickMsgT = 1.6;
-  addLog(G, 'Kick-off! Garuda Jakarta vs Singa Bandung.');
+  addLog(G, `Kick-off! Garuda Jakarta vs ${TEAMS[1].name}.`);
   whistle('start');
   applyDemo();
 }
@@ -105,7 +134,25 @@ function applyDemo() {
     rizky.x = 1020; rizky.y = 350;
     G.ball.owner = rizky;
     G.ball.lastTeam = 0;
-    addLog(G, "63' Rizky membawa bola ke kotak penalti Singa!");
+    addLog(G, "Rizky membawa bola ke kotak penalti Singa!");
+  }
+  if (q.get('demo') === 'goal') {
+    // Momen perayaan gol (celebration.js memicu banner otomatis).
+    G.demo = 'match';
+    G.min = 67;
+    G.half = 2;
+    G.score = [1, 0];
+    G.scorers = [{ min: 67, name: 'Rizky', team: 0 }];
+    G.shots = [5, 2];
+    G.onTarget = [3, 1];
+    G.poss = [40, 25];
+    const rzk = G.players.find((p) => p.name === 'Rizky');
+    if (rzk) rzk.goals = 1;
+    const rizky = G.players[5];
+    rizky.x = 1020; rizky.y = 350;
+    G.ball.owner = rizky;
+    G.ball.lastTeam = 0;
+    addLog(G, "GOL! Rizky membawa Garuda memimpin!");
   }
 }
 
@@ -132,15 +179,35 @@ function updateKickoff(dt) {
       const mate = bestPassTarget(G, carrier);
       if (mate) { passBall(G, carrier, mate); kickSound(4); }
     }
-    if (justPressed('k') || justPressed('l')) {
-      const aim = aimDirection();
-      const gy = PITCH.cy + aim.dy * 60;
-      shootBall(G, carrier, gy);
-      kickSound(9);
-      addLog(G, `${carrier.name} melepaskan tembakan!`);
+    // Tembak charge: tahan K/L — bar SHOT POWER naik; lepas untuk menembak.
+    if ((justPressed('k') || justPressed('l')) && !G.shotCharge) {
+      G.shotCharge = { shooter: carrier, t: 0 };
+      G.ball.power = 0.1;
     }
     if (click) {
       if (passToward(G, carrier, click.x, click.y)) kickSound(4);
+    }
+  }
+  // Update charge tembakan: naik selagi tombol ditahan, tembak saat dilepas.
+  if (G.shotCharge) {
+    const ch = G.shotCharge;
+    const stillHeld = keys.has('k') || keys.has('l');
+    const stillHasBall = G.ball.owner === ch.shooter;
+    if (!stillHeld || !stillHasBall) {
+      if (stillHasBall && stillHeld === false) {
+        const aim = aimDirection();
+        const gy = PITCH.cy + aim.dy * 60;
+        // Ketukan cepat tetap menghasilkan tembakan layak (lantai 0,45).
+        const power = Math.max(0.45, Math.min(1, 0.1 + ch.t / 0.9));
+        shootBall(G, ch.shooter, gy, power);
+        kickSound(9);
+        addLog(G, `${ch.shooter.name} melepaskan tembakan!`);
+      }
+      G.ball.power = 0;
+      G.shotCharge = null;
+    } else {
+      ch.t += dt;
+      G.ball.power = Math.min(1, 0.1 + ch.t / 0.9);
     }
   }
   // Tekel: pemain aktif menabrak pembawa bola lawan saat sprint.
@@ -183,19 +250,40 @@ function bestPassTarget(G, passer) {
   return best;
 }
 
-// Update menu judul.
+// Update menu judul: 3 mode + pemilih kesulitan (panah kiri/kanan).
+const DIFF_KEYS = ['pemula', 'pro', 'legenda'];
 function updateTitle() {
-  if (justPressed('arrowup') || justPressed('w')) G.menuSel = 0;
-  if (justPressed('arrowdown') || justPressed('s')) G.menuSel = 1;
+  if (justPressed('arrowup') || justPressed('w')) G.menuSel = (G.menuSel + 2) % 3;
+  if (justPressed('arrowdown') || justPressed('s')) G.menuSel = (G.menuSel + 1) % 3;
+  if (justPressed('arrowleft') || justPressed('a')) {
+    G.diffSel = (G.diffSel + 2) % 3;
+    G.difficulty = DIFF_KEYS[G.diffSel];
+  }
+  if (justPressed('arrowright') || justPressed('d')) {
+    G.diffSel = (G.diffSel + 1) % 3;
+    G.difficulty = DIFF_KEYS[G.diffSel];
+  }
   if (justPressed('enter') || justPressed('1') || (G.menuSel === 0 && justPressed(' '))) {
     ensureAudio();
-    startKickoff();
+    if (G.menuSel === 1) {
+      G = newGame();
+      G.onGoal = (g) => { crowdCheer(); };
+      startPenalties(G);
+    } else if (G.menuSel === 2) {
+      startKickoff({ tournamentNew: true, difficulty: G.difficulty });
+    } else {
+      startKickoff({ difficulty: G.difficulty });
+    }
   }
   if (justPressed('2')) {
     ensureAudio();
     G = newGame();
     G.onGoal = (g) => { crowdCheer(); };
     startPenalties(G);
+  }
+  if (justPressed('3')) {
+    ensureAudio();
+    startKickoff({ tournamentNew: true, difficulty: G.difficulty });
   }
   if (justPressed('m')) { setMuted(!isMuted()); G.muted = isMuted(); }
 }
@@ -207,9 +295,15 @@ function updatePause() {
   if (justPressed('m')) { setMuted(!isMuted()); G.muted = isMuted(); }
 }
 
-// Update layar full-time.
+// Update layar full-time: Enter lanjut (final Piala Garuda bila lolos).
 function updateFullTime() {
-  if (justPressed('enter') || justPressed(' ')) startKickoff();
+  if (justPressed('enter') || justPressed(' ')) {
+    if (G.tournament && G.tournament.active && G.tournament.stage === 'final') {
+      startKickoff({ tournament: G.tournament });
+    } else {
+      startKickoff();
+    }
+  }
   if (justPressed('escape')) { G = newGame(); G.onGoal = (g) => { crowdCheer(); }; }
 }
 
@@ -301,7 +395,7 @@ initInput(canvas);
 canvas.focus();
 // Demo langsung masuk laga tanpa lewat menu judul.
 const q = new URLSearchParams(location.search);
-if (q.get('demo') === '1' || q.get('demo') === 'penalties') {
+if (q.get('demo') === '1' || q.get('demo') === 'penalties' || q.get('demo') === 'goal') {
   ensureAudio();
   startKickoff();
 }

@@ -2,9 +2,10 @@
 // deteksi gol, operan yang mengalir ke penerima.
 import { PITCH } from './pitch.js';
 import { goalScored } from './match.js';
+import { drawBallV2 } from './athletes.js';
 
 export function makeBall() {
-  return { x: PITCH.cx, y: PITCH.cy, vx: 0, vy: 0, z: 0, vz: 0, owner: null, lastTeam: 0, target: null };
+  return { x: PITCH.cx, y: PITCH.cy, vx: 0, vy: 0, z: 0, vz: 0, owner: null, lastTeam: 0, target: null, power: 0 };
 }
 
 export function updateBall(G, dt) {
@@ -17,8 +18,12 @@ export function updateBall(G, dt) {
     b.y = o.y + (o.vx !== 0 || o.vy !== 0 ? o.vy * 4 : 0);
     b.z = 0;
     b.vx = 0; b.vy = 0; b.vz = 0;
+    // Jangan nol-kan power saat charge tembakan sedang berjalan.
+    if (!G.shotCharge) b.power = 0;
     return;
   }
+  // Bola lepas: bar SHOT POWER memudar setelah tembakan.
+  if (b.power) b.power = Math.max(0, b.power - dt * 1.2);
   const f = dt * 60;
   b.x += b.vx * f;
   b.y += b.vy * f;
@@ -74,7 +79,8 @@ export function updateBall(G, dt) {
 }
 
 // Tembakan ke gawang lawan: cepat, melambung, dan tercatat sebagai tembakan.
-export function shootBall(G, shooter, aimY) {
+// powerMul 0..1 dari charge tembakan (default 0,75 = seperti v1).
+export function shootBall(G, shooter, aimY, powerMul) {
   const b = G.ball;
   const p = PITCH;
   const gx = shooter.team === 0 ? p.x1 : p.x0;
@@ -82,10 +88,12 @@ export function shootBall(G, shooter, aimY) {
   const dx = gx - b.x;
   const dy = gy - b.y;
   const d = Math.hypot(dx, dy) || 1;
-  const power = 10.5 + Math.min(2.5, Math.hypot(b.x - shooter.x, b.y - shooter.y) / 80);
+  const pm = powerMul === undefined ? 0.75 : powerMul;
+  const power = (10.5 + Math.min(2.5, Math.hypot(b.x - shooter.x, b.y - shooter.y) / 80)) * (0.85 + 0.3 * pm);
   b.vx = (dx / d) * power;
   b.vy = (dy / d) * power;
   b.vz = 3.6; // tembakan melambung
+  b.power = pm; // bar SHOT POWER tampil sesaat di atas bola yang melayang
   b.owner = null;
   b.target = null;
   b.lastTeam = shooter.team;
@@ -125,7 +133,8 @@ export function passToward(G, passer, tx, ty) {
 
 // Gambar bola: bayangan di rumput + bola putih dengan panel hitam,
 // naik setinggi z agar tembakan yang melambung terbaca.
-export function drawBall(ctx, b) {
+export function drawBall(...__a) { try { if (drawBallV2(__a[0], __a[1])) return; } catch (e) {} return __drawBallOrig(...__a); }
+function __drawBallOrig(ctx, b) {
   const p = PITCH;
   ctx.fillStyle = 'rgba(0,0,0,0.30)';
   ctx.beginPath();

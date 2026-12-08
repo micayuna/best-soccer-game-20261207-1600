@@ -7,6 +7,7 @@ import { keeperOf } from './teams.js';
 import { moveToward } from './players.js';
 import { passBall } from './ball.js';
 import { addLog } from './match.js';
+import { difficultySettings } from './tournament.js';
 
 export function updateKeeper(G, team, dt) {
   const k = keeperOf(G.players, team);
@@ -15,11 +16,13 @@ export function updateKeeper(G, team, dt) {
   const goalX = team === 0 ? PITCH.x0 : PITCH.x1;
   const state = G.keep[team];
   const distBall = Math.hypot(b.x - goalX, b.y - PITCH.cy);
+  // Kesulitan hanya memperkuat kiper lawan (tim 1); kiper kandang tetap v1.
+  const kf = team === 1 ? difficultySettings(G.difficulty || 'pro').keeper : 1;
   const ballComing = b.owner === null && ((team === 0 && b.vx < -3) || (team === 1 && b.vx > 3));
   if (state === 'HOLD_LINE') {
     // Ikuti garis gawang, sejajar posisi bola (tapi tetap dekat gawang).
     const ty = PITCH.cy + (b.y - PITCH.cy) * 0.35;
-    moveToward(G, k, goalX + (team === 0 ? 14 : -14), ty, 1.0, dt);
+    moveToward(G, k, goalX + (team === 0 ? 14 : -14), ty, 1.0 * kf, dt);
     if (ballComing && distBall < 330) {
       G.keep[team] = 'SAVE_DIVE';
       k.diveT = 0;
@@ -30,7 +33,7 @@ export function updateKeeper(G, team, dt) {
       k.distT = 0;
     }
   } else if (state === 'RUSH_OUT') {
-    moveToward(G, k, b.x, b.y, 1.15, dt);
+    moveToward(G, k, b.x, b.y, 1.15 * kf, dt);
     if (b.owner === k || distBall > 200 || b.owner) G.keep[team] = 'HOLD_LINE';
   } else if (state === 'SAVE_DIVE') {
     k.diveT = (k.diveT || 0) + dt;
@@ -38,7 +41,7 @@ export function updateKeeper(G, team, dt) {
     // perkirakan di mana bola akan tiba (yHit) lalu kejar titik itu.
     const tHit = Math.abs(b.vx) > 0.1 ? (goalX - b.x) / b.vx : 0;
     const yHit = b.y + b.vy * Math.max(0, tHit);
-    moveToward(G, k, goalX + (team === 0 ? 10 : -10), Math.max(PITCH.goalTop + 8, Math.min(PITCH.goalBot - 8, yHit)), 1.6, dt);
+    moveToward(G, k, goalX + (team === 0 ? 10 : -10), Math.max(PITCH.goalTop + 8, Math.min(PITCH.goalBot - 8, yHit)), 1.6 * kf, dt);
     const d = Math.hypot(k.x - b.x, k.y - b.y);
     if (d < 26 && b.z < 40) {
       // Penyelamatan! Bola dibelokkan ke samping.

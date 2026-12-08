@@ -3,6 +3,7 @@
 import { PITCH } from './pitch.js';
 import { TEAMS, keeperOf, nearestOutfield } from './teams.js';
 import { resetBallForKickoff } from './ball.js';
+import { advanceTournament } from './tournament.js';
 
 // Tambah baris komentar pertandingan dengan menit saat ini.
 export function addLog(G, text) {
@@ -12,22 +13,31 @@ export function addLog(G, text) {
 }
 
 // Jam berjalan: 1 detik nyata = 1 menit pertandingan.
-// Babak 1: 0-90, babak 2: 90-180, lalu full-time.
+// Babak 1: 0-45, babak 2: 45-90, lalu full-time.
 export function tickClock(G, dt) {
   if (G.mode !== 'kickoff' || G.freeze > 0) return;
   G.min += dt;
-  if (G.half === 1 && G.min >= 90) {
+  if (G.half === 1 && G.min >= 45) {
     G.half = 2;
-    G.min = 90;
+    G.min = 45;
     addLog(G, 'Babak kedua dimulai!');
     G.kickMsg = 'BABAK KEDUA';
     G.kickMsgT = 2;
     if (G.onWhistle) G.onWhistle(G, 'half');
   }
-  if (G.min >= 180) {
-    G.min = 180;
+  if (G.min >= 90) {
+    G.min = 90;
     G.mode = 'fulltime';
     computeMotm(G);
+    // Mode turnamen: maju ke ronde berikutnya (atau tersingkir / juara).
+    if (G.tournament && G.tournament.active) {
+      const won = G.score[0] > G.score[1];
+      const wasStage = G.tournament.stage;
+      advanceTournament(G.tournament, won);
+      if (G.tournament.champion) addLog(G, 'JUARA! Garuda Jakarta menjuarai Piala Garuda!');
+      else if (G.tournament.stage === 'final' && wasStage === 'semifinal') addLog(G, 'Garuda lolos ke FINAL Piala Garuda!');
+      else if (G.tournament.out) addLog(G, 'Garuda tersingkir dari Piala Garuda.');
+    }
     addLog(G, 'Peluit panjang — pertandingan berakhir!');
     if (G.onWhistle) G.onWhistle(G, 'full');
   }
@@ -46,7 +56,28 @@ function computeMotm(G) {
 }
 
 // Gol! Catat skor, pencetak gol, sorakan penonton, lalu kick-off ulang.
-export function goalScored(G, team) {
+export function goalScored(...__a) { try { __goalHook(...__a); } catch (e) {} return __goalScoredOrig(...__a); }
+function __goalHook() {
+  const c = globalThis.__celebration;
+  if (!c || !c.start) return;
+  let scorer = null, teamIdx = null;
+  for (const a of arguments) {
+    if (a && typeof a === 'object' && typeof a.name === 'string') scorer = a;
+    else if (typeof a === 'number' && teamIdx === null) teamIdx = a;
+    else if (typeof a === 'string' && !scorer) scorer = a;
+  }
+  let min = null;
+  try { if (typeof minute === 'number') min = minute; } catch (e) {}
+  try { if (min === null && typeof clock !== 'undefined' && clock && typeof clock.minute === 'number') min = clock.minute; } catch (e) {}
+  try { if (min === null && typeof state !== 'undefined' && state && typeof state.minute === 'number') min = state.minute; } catch (e) {}
+  try { if (min === null && typeof match !== 'undefined' && match && typeof match.minute === 'number') min = match.minute; } catch (e) {}
+  const name = scorer && scorer.name ? scorer.name : (typeof scorer === 'string' ? scorer : 'Gol!');
+  let teamName = '';
+  try { const t = TEAMS[teamIdx]; if (t) teamName = t.name || t.short || ''; } catch (e) {}
+  if (!teamName) teamName = teamIdx === 1 ? 'Singa Bandung' : 'Garuda Jakarta';
+  c.start(name, teamName, min);
+}
+function __goalScoredOrig(G, team) {
   const b = G.ball;
   const scorer = b.owner || b.lastTeam === team ? lastTouchPlayer(G, team) : null;
   G.score[team]++;

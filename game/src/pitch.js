@@ -2,6 +2,7 @@
 // garis lapangan, gawang, tribun penonton, papan iklan, lampu stadion.
 export const W = 1280;
 export const H = 720;
+import { drawCrowdV2, drawAdBoardsV2, drawGoalsV2, drawStadiumLightsV2 } from './stadium.js';
 
 export const PITCH = {
   x0: 90, y0: 84, x1: 1190, y1: 636,
@@ -36,7 +37,8 @@ export function initCrowd() {
 }
 
 // Tribun: titik penonton melompat saat excite tinggi (misal setelah gol).
-export function drawCrowd(ctx, dots, t, excite) {
+export function drawCrowd(...__a) { try { drawCrowdV2(__a[0]); return; } catch (e) {} return __drawCrowdOrig(...__a); }
+function __drawCrowdOrig(ctx, dots, t, excite) {
   for (const d of dots) {
     const jump = excite > 0.05 ? Math.abs(Math.sin(t * 9 + d.ph)) * excite * 7 : 0;
     ctx.fillStyle = d.c;
@@ -45,7 +47,8 @@ export function drawCrowd(ctx, dots, t, excite) {
 }
 
 // Lampu stadion: 4 menara di sudut dengan sorotan cahaya.
-export function drawStadiumLights(ctx, t) {
+export function drawStadiumLights(...__a) { try { drawStadiumLightsV2(__a[0]); return; } catch (e) {} return __drawStadiumLightsOrig(...__a); }
+function __drawStadiumLightsOrig(ctx, t) {
   const towers = [[70, 60], [1210, 60], [70, 660], [1210, 660]];
   for (const [x, y] of towers) {
     const g = ctx.createRadialGradient(x, y, 4, x, y, 90);
@@ -75,7 +78,8 @@ const ADS = [
   ['TEH BOTOL SEGAR', '#16A085', '#FFFFFF'],
   ['BANK NUSANTARA', '#8E44AD', '#FFD21F'],
 ];
-export function drawAdBoards(ctx) {
+export function drawAdBoards(...__a) { try { drawAdBoardsV2(__a[0]); return; } catch (e) {} return __drawAdBoardsOrig(...__a); }
+function __drawAdBoardsOrig(ctx) {
   ctx.font = 'bold 13px Arial';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -140,7 +144,8 @@ export function drawPitch(ctx) {
 }
 
 // Gawang: tiang putih + jaring merah muda di luar garis lapangan.
-export function drawGoals(ctx) {
+export function drawGoals(...__a) { try { drawGoalsV2(__a[0]); return; } catch (e) {} return __drawGoalsOrig(...__a); }
+function __drawGoalsOrig(ctx) {
   const p = PITCH;
   for (const s of [1, -1]) {
     const gx = s === 1 ? p.x0 : p.x1;

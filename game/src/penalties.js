@@ -1,7 +1,7 @@
 // penalties.js — adu penalti 5 tendangan bergantian:
 // pemain membidik zona gawang (klik mouse / panah + Spasi),
 // kiper lawan menyelam ke zona acak; saat lawan menendang, pemain jadi kiper.
-import { TEAMS } from './teams.js';
+import { TEAMS, useAwayTeam } from './teams.js';
 import { PITCH, drawStadiumLights } from './pitch.js';
 
 // Zona gawang BESAR: 3 kolom x 2 baris di dalam gawang 600x310
@@ -43,6 +43,9 @@ const PEN_ADS = [
 ];
 
 export function startPenalties(G) {
+  // Adu penalti selalu Garuda vs Singa (kembalikan slot tim tamu bila
+  // sebelumnya turnamen menukarnya ke Macan/Elang/Banteng).
+  useAwayTeam(1);
   G.pen = {
     round: 1,
     turn: 0, // 0 = Garuda menendang, 1 = Singa menendang

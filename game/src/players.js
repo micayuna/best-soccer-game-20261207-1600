@@ -3,6 +3,7 @@
 import { PITCH } from './pitch.js';
 import { TEAMS, keeperOf } from './teams.js';
 import { commitFoul } from './match.js';
+import { drawAthletes } from './athletes.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -103,7 +104,8 @@ export function tickCooldowns(G, dt) {
 
 // Gambar semua pemain: lingkaran kostum, ring trim, nomor punggung.
 // Pemain aktif diberi ring putih + panah; kiper bergaris kuning.
-export function drawPlayers(ctx, G) {
+export function drawPlayers(...__a) { try { if (drawAthletes(__a[0], __a[1], __a[2])) return; } catch (e) {} return __drawPlayersOrig(...__a); }
+function __drawPlayersOrig(ctx, G) {
   for (let i = 0; i < G.players.length; i++) {
     const p = G.players[i];
     if (p.off) continue;
