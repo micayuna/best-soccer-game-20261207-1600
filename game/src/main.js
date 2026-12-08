@@ -8,7 +8,8 @@ import { createTournament } from './tournament.js';
 import { updateReferee, drawReferee, resetReferee } from './referee.js';
 import { W, H, PITCH, initCrowd, drawCrowd, drawStadiumLights, drawAdBoards, drawPitch, drawGoals } from './pitch.js';
 import { TEAMS, makePlayers, useAwayTeam, teamIndexByName } from './teams.js';
-import { makeBall, updateBall, shootBall, passBall, passToward, drawBall, resetBallForKickoff } from './ball.js';
+import { makeBall, updateBall, shootBall, passBall, passToward, crossBall, drawBall, resetBallForKickoff } from './ball.js';
+import { drawRadar, drawShotPill, drawCrossLine, drawPlayerCard } from './features.js';
 import { moveActivePlayer, switchPlayer, tryTackle, tickCooldowns, drawPlayers } from './players.js';
 import { runAI } from './ai.js';
 import { updateKeeper } from './goalkeeper.js';
@@ -35,6 +36,12 @@ function newGame() {
     poss: [0, 0],
     shots: [0, 0],
     onTarget: [0, 0],
+    xg: [0, 0],
+    crosses: [0, 0],
+    headers: [0, 0],
+    lastShot: null, // {team, kmh, xg, t} pill tembakan terakhir
+    crossCd: 0, // jeda antar umpan silang di demo=cross
+    crossHeld: false, // apex umpan silang demo sudah ditahan sekali (anti ulang)
     fouls: [0, 0],
     scorers: [],
     cards: [],
@@ -132,6 +139,21 @@ function applyDemo() {
     const rak = G.players.find((p) => p.name === 'Raka');
     if (rzk) rzk.goals = 1;
     if (rak) rak.goals = 1;
+    // Cover v4: pemain tersebar di seluruh lapangan, serangan Garuda
+    // di dekat kotak penalti Singa — radar + kartu + pill xG terlihat.
+    const spots = [
+      [128, 360], [420, 180], [430, 540], [760, 220], [780, 500], [1020, 350],
+      [1150, 360], [980, 200], [1000, 520], [820, 300], [700, 430], [560, 360],
+    ];
+    G.players.forEach((pl, i) => {
+      pl.x = spots[i][0]; pl.y = spots[i][1];
+      pl.hx = spots[i][0]; pl.hy = spots[i][1];
+    });
+    // Statistik preset supaya xG + silang + sundulan tampil di HUD cover.
+    G.xg = [1.24, 0.81];
+    G.crosses = [2, 1];
+    G.headers = [1, 0];
+    G.lastShot = { team: 0, kmh: 118, xg: 0.42, t: 2.5 };
     // Bola dekat gawang Singa, dikuasai Rizky — momen serangan.
     const rizky = G.players[5];
     rizky.x = 1020; rizky.y = 350;
@@ -186,6 +208,49 @@ function applyDemo() {
       try { commitFoul(G, bagas, rizky); } catch (e) {}
     }
   }
+  if (q.get('demo') === 'cross') {
+    // Momen umpan silang: Rizky di sayap, Arka menyambut di kotak penalti.
+    // Diulang tiap 3 detik (pola yang sama seperti demo=foul).
+    G.demo = 'cross';
+    G.min = 69;
+    G.half = 2;
+    G.score = [1, 1];
+    G.scorers = [
+      { min: 23, name: 'Rizky', team: 0 },
+      { min: 51, name: 'Raka', team: 1 },
+    ];
+    G.shots = [4, 3];
+    G.onTarget = [2, 1];
+    G.poss = [40, 30];
+    G.xg = [1.24, 0.81];
+    G.crosses = [2, 1];
+    G.headers = [1, 0];
+    G.lastShot = { team: 0, kmh: 118, xg: 0.42, t: 2.5 };
+    stageCrossDemo(G);
+    addLog(G, 'Rizky mengirim umpan silang ke kotak penalti Singa!');
+  }
+}
+
+// Susunan demo umpan silang: Rizky di sayap kanan bawa bola, Arka di kotak.
+function stageCrossDemo(G) {
+  const spots = [
+    [140, 360], [380, 170], [400, 540], [1080, 330], [760, 500], [1000, 200],
+    [1150, 360], [1010, 220], [990, 520], [830, 300], [700, 430], [560, 360],
+  ];
+  G.players.forEach((pl, i) => {
+    pl.x = spots[i][0]; pl.y = spots[i][1];
+    pl.hx = spots[i][0]; pl.hy = spots[i][1];
+    pl.vx = 0; pl.vy = 0;
+  });
+  const rizky = G.players[5];
+  G.ball.owner = rizky;
+  G.ball.lastTeam = 0;
+  G.ball.x = rizky.x;
+  G.ball.y = rizky.y;
+  G.ball.vx = 0; G.ball.vy = 0; G.ball.z = 0; G.ball.vz = 0;
+  G.ball.target = null;
+  G.ball.cross = null;
+  G.active = 5;
 }
 
 // Satu frame mode kick-off: input, gerak, AI, kiper, bola, jam.
@@ -211,6 +276,13 @@ function updateKickoff(dt) {
     if (justPressed(' ') || justPressed('j')) {
       const mate = bestPassTarget(G, carrier);
       if (mate) { passBall(G, carrier, mate); kickSound(4); }
+    }
+    // Umpan silang (C): bola melambung ke kotak penalti lawan.
+    if (justPressed('c')) {
+      if (crossBall(G, carrier)) {
+        kickSound(4);
+        addLog(G, `${carrier.name} mengirim umpan silang!`);
+      }
     }
     // Tembak charge: tahan K/L — bar SHOT POWER naik; lepas untuk menembak.
     if ((justPressed('k') || justPressed('l')) && !G.shotCharge) {
@@ -261,6 +333,32 @@ function updateKickoff(dt) {
   else if (G.ball.lastTeam !== undefined) G.poss[G.ball.lastTeam] += dt * 0.5;
   tickClock(G, dt);
   if (G.kickMsgT > 0) G.kickMsgT -= dt;
+  // Pill tembakan memudar; di demo match selalu tampil (cover).
+  if (G.lastShot) {
+    G.lastShot.t -= dt;
+    if (G.lastShot.t <= 0) G.lastShot = null;
+  }
+  if (G.demo === 'match' && G.lastShot) G.lastShot.t = 2.5;
+  // Demo umpan silang: ulang tiap 3 detik supaya selalu terlihat.
+  // Tahan di apex: begitu bola melewati titik tertinggi lintasannya,
+  // bekukan 2 detik (pola yang sama seperti demo=foul yang mengulang
+  // kartu secara siklis) supaya garis putus-putus + lingkaran kuning
+  // titik pendaratan selalu tertangkap screenshot, bukan banner KICK-OFF!.
+  // Hanya perilaku demo — mekanik umpan silang normal tidak disentuh.
+  if (G.demo === 'cross') {
+    const cb = G.ball;
+    if (!G.crossHeld && cb.cross && !cb.owner && cb.vz < 0 && cb.z > 10) {
+      G.crossHeld = true;
+      G.freeze = Math.max(G.freeze, 2);
+    }
+    G.crossCd -= dt;
+    if (G.crossCd <= 0) {
+      stageCrossDemo(G);
+      if (G.ball.owner) crossBall(G, G.ball.owner);
+      G.crossHeld = false;
+      G.crossCd = 3;
+    }
+  }
   if (G.camShake > 0) G.camShake -= dt;
   G.crowd.excite = Math.max(0, G.crowd.excite - dt * 0.25);
 }
@@ -399,6 +497,10 @@ function render() {
     drawScoreboard(ctx, G);
     drawMatchInfo(ctx, G);
     drawCommentary(ctx, G);
+    drawCrossLine(ctx, G);
+    drawShotPill(ctx, G);
+    drawRadar(ctx, G);
+    drawPlayerCard(ctx, G);
     drawCenterMessage(ctx, G);
     if (G.mode === 'pause') drawPause(ctx);
     if (G.mode === 'fulltime') drawFullTime(ctx, G);
@@ -429,7 +531,7 @@ initInput(canvas);
 canvas.focus();
 // Demo langsung masuk laga tanpa lewat menu judul.
 const q = new URLSearchParams(location.search);
-if (q.get('demo') === '1' || q.get('demo') === 'penalties' || q.get('demo') === 'goal' || q.get('demo') === 'foul') {
+if (q.get('demo') === '1' || q.get('demo') === 'penalties' || q.get('demo') === 'goal' || q.get('demo') === 'foul' || q.get('demo') === 'cross') {
   ensureAudio();
   startKickoff();
 }

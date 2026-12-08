@@ -1,7 +1,7 @@
 // ball.js — fisika bola: gesekan, pantul tiang, bola melambung,
 // deteksi gol, operan yang mengalir ke penerima.
 import { PITCH } from './pitch.js';
-import { goalScored } from './match.js';
+import { goalScored, addLog } from './match.js';
 import { drawBallV2 } from './athletes.js';
 
 export function makeBall() {
@@ -29,7 +29,7 @@ export function updateBall(G, dt) {
   b.y += b.vy * f;
   b.z += b.vz * f;
   if (b.z > 0) b.vz -= 0.32 * f;
-  if (b.z <= 0) { b.z = 0; b.vz = b.vz < -2 ? -b.vz * 0.45 : 0; }
+  if (b.z <= 0) { b.z = 0; b.vz = b.vz < -2 ? -b.vz * 0.45 : 0; b.cross = null; }
   b.vx *= Math.pow(0.988, f);
   b.vy *= Math.pow(0.988, f);
   if (Math.abs(b.vx) < 0.05) b.vx = 0;
@@ -58,6 +58,33 @@ export function updateBall(G, dt) {
       b.owner = t;
       b.target = null;
       b.lastTeam = t.team;
+    }
+  }
+  // Sundulan: bola silang yang melambung dan menurun disambut rekan setim
+  // di dekat titik pendaratan — ke gawang bila dekat, atau dikuasai.
+  if (b.cross && !b.owner && b.z > 15 && b.vz < 0) {
+    const ct = b.cross.team;
+    let best = null;
+    let bd = Infinity;
+    for (const pl of G.players) {
+      if (pl.team !== ct || pl.off || pl.role === 'GK') continue;
+      const d = (pl.x - b.x) ** 2 + (pl.y - b.y) ** 2;
+      if (d < bd) { bd = d; best = pl; }
+    }
+    if (best && bd < 32 * 32) {
+      const gx = ct === 0 ? p.x1 : p.x0;
+      const distGoal = Math.abs(gx - b.x);
+      G.headers[ct]++;
+      b.cross = null;
+      if (distGoal < 230 && Math.abs(b.y - PITCH.cy) < 160) {
+        shootBall(G, best, PITCH.cy + (Math.random() * 70 - 35), 0.8);
+        addLog(G, `${best.name} menyundul bola ke gawang!`);
+      } else {
+        b.owner = best;
+        b.target = null;
+        b.lastTeam = best.team;
+        addLog(G, `${best.name} menyundul umpan silang!`);
+      }
     }
   }
   // Bola lepas yang sudah melambat bisa direbut pemain terdekat
@@ -98,8 +125,47 @@ export function shootBall(G, shooter, aimY, powerMul) {
   b.target = null;
   b.lastTeam = shooter.team;
   G.shots[shooter.team]++;
+  // Kecepatan tembakan + xG (jarak & sudut ke gawang, rumus tetap).
+  const dist = Math.hypot(gx - shooter.x, gy - shooter.y);
+  const ang = Math.abs(gy - PITCH.cy);
+  const xg = Math.max(0.01, Math.min(0.95, 0.62 * Math.exp(-dist / 300) * (1 - Math.min(1, ang / 320) * 0.45)));
+  G.xg[shooter.team] = (G.xg[shooter.team] || 0) + xg;
+  G.lastShot = { team: shooter.team, kmh: Math.round(62 + pm * 68), xg, t: 2.5 };
   const onLine = gy > p.goalTop && gy < p.goalBot;
   if (onLine) G.shotOnTargetPending = shooter.team;
+}
+
+// Umpan silang: bola melambung ke rekan paling maju di kotak penalti
+// lawan; rekan itu menyundul saat bola menurun di dekatnya.
+export function crossBall(G, passer) {
+  const b = G.ball;
+  const p = PITCH;
+  const dir = passer.team === 0 ? 1 : -1;
+  let mate = null;
+  let bs = -Infinity;
+  for (const q of G.players) {
+    if (q.team !== passer.team || q === passer || q.off || q.role === 'GK') continue;
+    const fwd = (q.x - passer.x) * dir;
+    if (fwd > bs) { bs = fwd; mate = q; }
+  }
+  if (!mate) return false;
+  const tx = Math.max(p.x0 + 40, Math.min(p.x1 - 40, mate.x + dir * 15));
+  const ty = Math.max(p.y0 + 40, Math.min(p.y1 - 40, mate.y));
+  const dx = tx - b.x;
+  const dy = ty - b.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const vz = 5 + d / 120; // makin jauh makin tinggi & lama melayang
+  const flight = (2 * vz) / 0.32; // frame sampai mendarat
+  const speed = Math.min(9, d / flight);
+  b.vx = (dx / d) * speed;
+  b.vy = (dy / d) * speed;
+  b.vz = vz;
+  b.owner = null;
+  b.target = null;
+  b.lastTeam = passer.team;
+  b.cross = { tx, ty, team: passer.team, x0: b.x, y0: b.y };
+  G.crosses[passer.team]++;
+  return true;
 }
 
 // Operan ke rekan setim: bola mengalir, penerima ditandai sebagai target.
@@ -163,6 +229,7 @@ export function resetBallForKickoff(G, concedingTeam) {
   b.x = PITCH.cx; b.y = PITCH.cy;
   b.vx = 0; b.vy = 0; b.z = 0; b.vz = 0;
   b.target = null;
+  b.cross = null;
   const fw = G.players.find((pl) => pl.team === concedingTeam && pl.role === 'FW' && !pl.off);
   b.owner = fw || null;
   b.lastTeam = concedingTeam;

@@ -85,7 +85,13 @@ export function drawMatchInfo(ctx, G) {
   ctx.fillStyle = '#FFD21F';
   ctx.fillText(`GOL: ${scorers}`, 100, 77);
   const poss0 = G.poss[0] + G.poss[1] > 0 ? Math.round((G.poss[0] / (G.poss[0] + G.poss[1])) * 100) : 50;
-  const statTxt = `Tembakan ${G.shots[0]}-${G.shots[1]}  •  Penguasaan ${poss0}%-${100 - poss0}%`;
+  const xg0 = (G.xg ? G.xg[0] : 0).toFixed(2);
+  const xg1 = (G.xg ? G.xg[1] : 0).toFixed(2);
+  const cr0 = G.crosses ? G.crosses[0] : 0;
+  const cr1 = G.crosses ? G.crosses[1] : 0;
+  const hd0 = G.headers ? G.headers[0] : 0;
+  const hd1 = G.headers ? G.headers[1] : 0;
+  const statTxt = `Tembakan ${G.shots[0]}-${G.shots[1]}  •  xG ${xg0}-${xg1}  •  Penguasaan ${poss0}%-${100 - poss0}%  •  Silang ${cr0}-${cr1}  •  Sundulan ${hd0}-${hd1}`;
   const statW = ctx.measureText(statTxt).width;
   ctx.fillStyle = 'rgba(10,16,32,0.95)';
   ctx.fillRect(1180 - statW - 12, 66, statW + 24, 22);
@@ -177,6 +183,7 @@ export function drawTitle(ctx, G) {
   const controls = [
     'Gerak: WASD / Panah      Operan: Spasi / J',
     'Tembak: tahan K / L (SHOT POWER) lalu lepas',
+    'Umpan silang: C (bola melambung ke kotak penalti)',
     'Sprint: Shift (stamina)      Ganti pemain: Tab / Q',
     'Operan ke klik mouse      Jeda: P / Esc      Bisu: M',
   ];
@@ -189,7 +196,7 @@ export function drawTitle(ctx, G) {
   ctx.fillText('Tip: bangun serangan dengan operan — tembak saat dekat gawang!', 640, 560);
   ctx.fillStyle = '#8A94A6';
   ctx.font = '14px Arial';
-  ctx.fillText('Demo: ?demo=1 (laga berjalan 63\', 1-1)  •  ?demo=penalties (langsung adu penalti) • ?demo=goal (momen perayaan gol)', 640, 600);
+  ctx.fillText('Demo: ?demo=1 (laga berjalan 63\', 1-1)  •  ?demo=penalties (langsung adu penalti) • ?demo=goal (momen perayaan gol) • ?demo=cross (momen umpan silang)', 640, 600);
 }
 
 // Layar jeda: daftar kontrol + cara lanjut.
@@ -204,6 +211,7 @@ export function drawPause(ctx) {
   ctx.font = '18px Arial';
   const lines = [
     'WASD / Panah — gerak     Spasi / J — operan     K / L — tembak',
+    'C — umpan silang (bola melambung ke kotak penalti)',
     'Shift — sprint (stamina)     Tab / Q — ganti pemain',
     'Klik mouse — operan ke arah klik     M — bisu',
     '',
@@ -232,8 +240,9 @@ export function drawFullTime(ctx, G) {
   ctx.font = '18px Arial';
   const poss0 = G.poss[0] + G.poss[1] > 0 ? Math.round((G.poss[0] / (G.poss[0] + G.poss[1])) * 100) : 50;
   const rows = [
-    `Tembakan: ${G.shots[0]} - ${G.shots[1]}     Tepat sasaran: ${G.onTarget[0]} - ${G.onTarget[1]}`,
-    `Penguasaan bola: ${poss0}% - ${100 - poss0}%     Pelanggaran: ${G.fouls[0]} - ${G.fouls[1]}`,
+    `Tembakan: ${G.shots[0]} - ${G.shots[1]}  •  Tepat sasaran: ${G.onTarget[0]} - ${G.onTarget[1]}`,
+    `xG: ${(G.xg ? G.xg[0] : 0).toFixed(2)} - ${(G.xg ? G.xg[1] : 0).toFixed(2)}  •  Umpan silang: ${G.crosses ? G.crosses[0] : 0} - ${G.crosses ? G.crosses[1] : 0}  •  Sundulan: ${G.headers ? G.headers[0] : 0} - ${G.headers ? G.headers[1] : 0}`,
+    `Penguasaan bola: ${poss0}% - ${100 - poss0}%  •  Pelanggaran: ${G.fouls[0]} - ${G.fouls[1]}`,
     `Pencetak gol: ${G.scorers.map((s) => `${s.min}' ${s.name}`).join(', ') || '-'}`,
     G.motm ? `Man of the Match: ${G.motm.name} #${G.motm.num} (${TEAMS[G.motm.team].short}) — ${G.motm.role === 'GK' ? `${G.motm.saves || 0} penyelamatan` : `${G.motm.goals} gol`}` : '',
   ];
@@ -245,7 +254,18 @@ export function drawFullTime(ctx, G) {
       : t.stage === 'final' ? 'Lolos ke FINAL Piala Garuda! Tekan Enter untuk main final.'
       : 'Semifinal Piala Garuda selesai.');
   }
-  rows.forEach((r, i) => ctx.fillText(r, 640, 270 + i * 32));
+  // Panel gelap pekat di belakang baris statistik: overlay full-time (0.88)
+  // masih menembuskan pill HUD dari baliknya (mis. pill tembakan yang
+  // selalu tampil di demo) sampai ke tengah baris pertama — panel ini
+  // menutupnya supaya tidak ada yang menimpa teks statistik. Posisi
+  // baris dan prompt "Enter — main lagi" tidak berubah.
+  const rowY0 = 270, rowGap = 32;
+  let maxW = 0;
+  for (const r of rows) maxW = Math.max(maxW, ctx.measureText(r).width);
+  ctx.fillStyle = '#0A1020';
+  ctx.fillRect(640 - maxW / 2 - 28, rowY0 - 24, maxW + 56, (rows.length - 1) * rowGap + 48);
+  ctx.fillStyle = '#FFFFFF';
+  rows.forEach((r, i) => ctx.fillText(r, 640, rowY0 + i * rowGap));
   ctx.fillStyle = '#FFD21F';
   ctx.font = 'bold 18px Arial';
   ctx.fillText(G.tournament && G.tournament.active && G.tournament.stage === 'final'

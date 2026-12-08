@@ -3,7 +3,7 @@
 import { PITCH } from './pitch.js';
 import { keeperOf, nearestOutfield } from './teams.js';
 import { moveToward, tryTackle } from './players.js';
-import { shootBall, passBall } from './ball.js';
+import { shootBall, passBall, crossBall } from './ball.js';
 import { difficultySettings } from './tournament.js';
 
 // Setelan kesulitan aktif (default Pro = v1). Hanya tim lawan (tim 1)
@@ -45,6 +45,10 @@ function aiWithBall(G, p, dt) {
       return;
     }
   }
+  // Umpan silang dari sayap saat dekat kotak penalti lawan.
+  if (distGoal < 340 && Math.abs(b.y - PITCH.cy) > 110 && Math.random() < dt * 0.7) {
+    if (crossBall(G, p)) return;
+  }
   if (pressD < 55 && Math.random() < dt * 2.2) {
     const mate = openMate(G, p);
     if (mate) { passBall(G, p, mate); return; }
@@ -68,6 +72,20 @@ function aiSupport(G, p, dt) {
 // Bertahan: pemain terdekat pressing bola, sisanya mundur ke antara bola dan gawang.
 function aiDefend(G, p, dt) {
   const b = G.ball;
+  // Umpan silang melayang: rekan terdekat titik pendaratan berlari menyambut.
+  if (b.cross && b.cross.team === p.team) {
+    let nearest = null;
+    let bd = Infinity;
+    for (const q of G.players) {
+      if (q.team !== p.team || q.role === 'GK' || q.off) continue;
+      const d = (q.x - b.cross.tx) ** 2 + (q.y - b.cross.ty) ** 2;
+      if (d < bd) { bd = d; nearest = q; }
+    }
+    if (nearest === p) {
+      moveToward(G, p, b.cross.tx, b.cross.ty, 1.1 * diffFor(G, p.team).aiSpeed, dt);
+      return;
+    }
+  }
   const ownGoalX = p.team === 0 ? PITCH.x0 : PITCH.x1;
   const ds = diffFor(G, p.team);
   const nearest = nearestOutfield(G.players, p.team, b.x, b.y);

@@ -204,4 +204,5 @@ export function drawReferee(ctx, G) {
 
 globalThis.__referee = {
   onFoul, onOut, update: updateReferee, draw: drawReferee, reset: resetReferee,
+  pos: () => ({ x: ref.x, y: ref.y, lines: ref.lines.map((L) => ({ x: L.x, y: L.y })) }),
 };
